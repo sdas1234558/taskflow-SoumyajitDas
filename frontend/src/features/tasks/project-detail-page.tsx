@@ -1,5 +1,19 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { Navbar } from "../../components/navbar";
 import {
   createTask,
@@ -16,6 +30,8 @@ type FilterState = {
   status: "" | "todo" | "in_progress" | "done";
   assignee: string;
 };
+
+type TaskStatus = Task["status"];
 
 type TaskFormState = {
   title: string;
@@ -45,6 +61,56 @@ const defaultFormState: TaskFormState = {
   dueDate: ""
 };
 
+const taskColumns: Array<{ value: TaskStatus; label: string }> = [
+  { value: "todo", label: "Todo" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "done", label: "Done" }
+];
+
+function moveTaskInBoard(tasks: Task[], draggedTaskID: string, targetStatus: TaskStatus, targetTaskID?: string): Task[] {
+  const draggedTask = tasks.find((task) => task.id === draggedTaskID);
+  if (!draggedTask) {
+    return tasks;
+  }
+
+  if (targetTaskID === draggedTaskID && draggedTask.status === targetStatus) {
+    return tasks;
+  }
+
+  const remaining = tasks.filter((task) => task.id !== draggedTaskID);
+  const updatedDraggedTask: Task = { ...draggedTask, status: targetStatus };
+
+  let insertIndex = remaining.length;
+  if (targetTaskID) {
+    const targetIndex = remaining.findIndex((task) => task.id === targetTaskID);
+    if (targetIndex >= 0) {
+      insertIndex = targetIndex;
+    }
+  } else {
+    let lastTargetIndex = -1;
+    remaining.forEach((task, index) => {
+      if (task.status === targetStatus) {
+        lastTargetIndex = index;
+      }
+    });
+    if (lastTargetIndex >= 0) {
+      insertIndex = lastTargetIndex + 1;
+    }
+  }
+
+  const nextTasks = [
+    ...remaining.slice(0, insertIndex),
+    updatedDraggedTask,
+    ...remaining.slice(insertIndex)
+  ];
+
+  const unchanged =
+    nextTasks.length === tasks.length &&
+    nextTasks.every((task, index) => task.id === tasks[index].id && task.status === tasks[index].status);
+
+  return unchanged ? tasks : nextTasks;
+}
+
 function toDateInput(value?: string): string {
   if (!value) {
     return "";
@@ -66,6 +132,8 @@ export function ProjectDetailPage() {
   const [drawerState, setDrawerState] = useState<DrawerState | null>(null);
   const [taskForm, setTaskForm] = useState<TaskFormState>(defaultFormState);
   const [isSaving, setIsSaving] = useState(false);
+  const [draggingTaskID, setDraggingTaskID] = useState<string | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadProject() {
@@ -127,6 +195,31 @@ export function ProjectDetailPage() {
       { todo: 0, in_progress: 0, done: 0 }
     );
   }, [tasks]);
+
+  const visibleTasks = useMemo(() => {
+    const assigneeFilter = filters.assignee.trim();
+    return tasks.filter((task) => {
+      if (filters.status && task.status !== filters.status) {
+        return false;
+      }
+      if (assigneeFilter && (task.assignee_id ?? "") !== assigneeFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [tasks, filters.assignee, filters.status]);
+
+  const tasksByStatus = useMemo(
+    () =>
+      visibleTasks.reduce<Record<TaskStatus, Task[]>>(
+        (acc, task) => {
+          acc[task.status].push(task);
+          return acc;
+        },
+        { todo: [], in_progress: [], done: [] }
+      ),
+    [visibleTasks]
+  );
 
   function openCreateDrawer() {
     setTaskForm(defaultFormState);
@@ -221,170 +314,310 @@ export function ProjectDetailPage() {
     }
   }
 
+  async function onDropTask(targetStatus: TaskStatus, targetTaskID?: string) {
+    if (!token || !draggingTaskID) {
+      setDraggingTaskID(null);
+      setDragOverKey(null);
+      return;
+    }
+
+    const previousTasks = tasks;
+    const draggedTask = previousTasks.find((task) => task.id === draggingTaskID);
+    if (!draggedTask) {
+      setDraggingTaskID(null);
+      setDragOverKey(null);
+      return;
+    }
+
+    const nextTasks = moveTaskInBoard(previousTasks, draggingTaskID, targetStatus, targetTaskID);
+    setDraggingTaskID(null);
+    setDragOverKey(null);
+
+    if (nextTasks === previousTasks) {
+      return;
+    }
+
+    setTasks(nextTasks);
+
+    if (draggedTask.status === targetStatus) {
+      return;
+    }
+
+    try {
+      await updateTask(token, draggedTask.id, { status: targetStatus });
+    } catch {
+      setTasks(previousTasks);
+      setError("Task move failed and was rolled back.");
+    }
+  }
+
+  function onTaskDragStart(taskID: string) {
+    setDraggingTaskID(taskID);
+    setError(null);
+  }
+
   return (
     <div className="page-shell">
       <Navbar />
 
       <main className="content-grid single">
-        <section className="panel">
-          <p>
-            <Link to="/projects">Back to projects</Link>
-          </p>
-          <h2>{projectName}</h2>
+        <Card>
+          <CardHeader className="space-y-4">
+            <p>
+              <Link to="/projects">Back to projects</Link>
+            </p>
 
-          <div className="stats-row">
-            <span>Todo: {groupedCounts.todo}</span>
-            <span>In Progress: {groupedCounts.in_progress}</span>
-            <span>Done: {groupedCounts.done}</span>
-          </div>
+            <CardTitle>{projectName}</CardTitle>
 
-          <div className="panel-header">
-            <h3>Tasks</h3>
-            <button type="button" onClick={openCreateDrawer}>
-              New task
-            </button>
-          </div>
-
-          <div className="filters">
-            <label>
-              Status filter
-              <select
-                value={filters.status}
-                onChange={(e) => setFilters((current) => ({ ...current, status: e.target.value as FilterState["status"] }))}
-              >
-                <option value="">All</option>
-                <option value="todo">Todo</option>
-                <option value="in_progress">In progress</option>
-                <option value="done">Done</option>
-              </select>
-            </label>
-
-            <label>
-              Assignee filter
-              <input
-                placeholder="Assignee UUID"
-                value={filters.assignee}
-                onChange={(e) => setFilters((current) => ({ ...current, assignee: e.target.value }))}
-              />
-            </label>
-          </div>
-
-          {isLoading ? <p>Loading project...</p> : null}
-          {error ? <p className="error-text">{error}</p> : null}
-
-          {!isLoading && !error && tasks.length === 0 ? <p>No tasks yet for this project.</p> : null}
-
-          <ul className="task-list">
-            {tasks.map((task) => (
-              <li key={task.id}>
-                <div>
-                  <h4>{task.title}</h4>
-                  <p>
-                    Priority: {task.priority} | Due: {task.due_date || "-"}
-                  </p>
-                  <p>Assignee: {task.assignee_id || "Unassigned"}</p>
-                  {task.description ? <p>{task.description}</p> : null}
-                </div>
-
-                <div className="task-actions">
-                  <select value={task.status} onChange={(e) => void onStatusChange(task, e.target.value as Task["status"])}>
-                    <option value="todo">Todo</option>
-                    <option value="in_progress">In progress</option>
-                    <option value="done">Done</option>
-                  </select>
-                  <button type="button" onClick={() => openEditDrawer(task)}>
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => void onDeleteTask(task.id)}>
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </main>
-
-      {drawerState ? (
-        <div className="drawer-backdrop" onClick={closeDrawer}>
-          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-header">
-              <h3>{drawerState.mode === "create" ? "Create task" : "Edit task"}</h3>
-              <button type="button" onClick={closeDrawer}>
-                Close
-              </button>
+            <div className="stats-row">
+              <span>Todo: {groupedCounts.todo}</span>
+              <span>In Progress: {groupedCounts.in_progress}</span>
+              <span>Done: {groupedCounts.done}</span>
             </div>
 
-            <form onSubmit={onSubmitTaskForm} className="form-grid">
-              <label>
-                Title
-                <input
+            <div className="panel-header">
+              <h3 className="text-lg font-semibold">Tasks</h3>
+              <Button type="button" onClick={openCreateDrawer}>
+                New task
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="filters">
+              <div className="space-y-2">
+                <Label>Status filter</Label>
+                <Select
+                  value={filters.status || "all"}
+                  onValueChange={(value) =>
+                    setFilters((current) => ({
+                      ...current,
+                      status: value === "all" ? "" : (value as FilterState["status"])
+                    }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="All" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="todo">Todo</SelectItem>
+                    <SelectItem value="in_progress">In progress</SelectItem>
+                    <SelectItem value="done">Done</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="assignee-filter">Assignee filter</Label>
+                <Input
+                  id="assignee-filter"
+                  placeholder="Assignee UUID"
+                  value={filters.assignee}
+                  onChange={(e) => setFilters((current) => ({ ...current, assignee: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            {isLoading ? <p>Loading project...</p> : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Task flow error</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {!isLoading && !error && tasks.length === 0 ? <p>No tasks yet for this project.</p> : null}
+
+            <p className="text-sm text-muted-foreground">Drag tasks across columns to change status, or within a column to reorder.</p>
+
+            <div className="task-board">
+              {taskColumns.map((column) => (
+                <section
+                  key={column.value}
+                  className={`task-column ${dragOverKey === `column:${column.value}` ? "is-drag-over" : ""}`}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    if (draggingTaskID) {
+                      setDragOverKey(`column:${column.value}`);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    setDragOverKey((current) => (current === `column:${column.value}` ? null : current));
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    void onDropTask(column.value);
+                  }}
+                >
+                  <header className="task-column-header">
+                    <h4>{column.label}</h4>
+                    <span>{tasksByStatus[column.value].length}</span>
+                  </header>
+
+                  <ul className="task-column-list">
+                    {tasksByStatus[column.value].map((task) => (
+                      <li
+                        key={task.id}
+                        draggable
+                        className={`task-card ${draggingTaskID === task.id ? "is-dragging" : ""} ${dragOverKey === `task:${task.id}` ? "is-drag-over" : ""}`}
+                        onDragStart={() => onTaskDragStart(task.id)}
+                        onDragEnd={() => {
+                          setDraggingTaskID(null);
+                          setDragOverKey(null);
+                        }}
+                        onDragOver={(event) => {
+                          event.preventDefault();
+                          if (draggingTaskID && draggingTaskID !== task.id) {
+                            setDragOverKey(`task:${task.id}`);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          setDragOverKey((current) => (current === `task:${task.id}` ? null : current));
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void onDropTask(column.value, task.id);
+                        }}
+                      >
+                        <div>
+                          <h4>{task.title}</h4>
+                          <p>
+                            Priority: {task.priority} | Due: {task.due_date || "-"}
+                          </p>
+                          <p>Assignee: {task.assignee_id || "Unassigned"}</p>
+                          {task.description ? <p>{task.description}</p> : null}
+                        </div>
+
+                        <div className="task-actions">
+                          <Select value={task.status} onValueChange={(value) => void onStatusChange(task, value as Task["status"])}>
+                            <SelectTrigger className="w-[180px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="todo">Todo</SelectItem>
+                              <SelectItem value="in_progress">In progress</SelectItem>
+                              <SelectItem value="done">Done</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <Button type="button" variant="outline" onClick={() => openEditDrawer(task)}>
+                            Edit
+                          </Button>
+                          <Button type="button" variant="destructive" onClick={() => void onDeleteTask(task.id)}>
+                            Delete
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {tasksByStatus[column.value].length === 0 ? <p className="task-column-empty">Drop tasks here.</p> : null}
+                </section>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </main>
+
+      <Sheet
+        open={drawerState !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeDrawer();
+          }
+        }}
+      >
+        {drawerState ? (
+          <SheetContent side="right" className="overflow-y-auto sm:max-w-[480px]">
+            <SheetHeader>
+              <SheetTitle>{drawerState.mode === "create" ? "Create task" : "Edit task"}</SheetTitle>
+            </SheetHeader>
+
+            <form onSubmit={onSubmitTaskForm} className="form-grid mt-6">
+              <div className="space-y-2">
+                <Label htmlFor="task-title">Title</Label>
+                <Input
+                  id="task-title"
                   value={taskForm.title}
                   onChange={(e) => setTaskForm((current) => ({ ...current, title: e.target.value }))}
                   required
                 />
-              </label>
+              </div>
 
-              <label>
-                Description
-                <textarea
+              <div className="space-y-2">
+                <Label htmlFor="task-description">Description</Label>
+                <Textarea
+                  id="task-description"
                   rows={3}
                   value={taskForm.description}
                   onChange={(e) => setTaskForm((current) => ({ ...current, description: e.target.value }))}
                 />
-              </label>
+              </div>
 
-              <label>
-                Status
-                <select
+              <div className="space-y-2">
+                <Label>Status</Label>
+                <Select
                   value={taskForm.status}
-                  onChange={(e) => setTaskForm((current) => ({ ...current, status: e.target.value as Task["status"] }))}
+                  onValueChange={(value) => setTaskForm((current) => ({ ...current, status: value as Task["status"] }))}
                 >
-                  <option value="todo">Todo</option>
-                  <option value="in_progress">In progress</option>
-                  <option value="done">Done</option>
-                </select>
-              </label>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todo">Todo</SelectItem>
+                    <SelectItem value="in_progress">In progress</SelectItem>
+                    <SelectItem value="done">Done</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-              <label>
-                Priority
-                <select
+              <div className="space-y-2">
+                <Label>Priority</Label>
+                <Select
                   value={taskForm.priority}
-                  onChange={(e) => setTaskForm((current) => ({ ...current, priority: e.target.value as Task["priority"] }))}
+                  onValueChange={(value) => setTaskForm((current) => ({ ...current, priority: value as Task["priority"] }))}
                 >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                </select>
-              </label>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-              <label>
-                Assignee ID
-                <input
+              <div className="space-y-2">
+                <Label htmlFor="task-assignee">Assignee ID</Label>
+                <Input
+                  id="task-assignee"
                   value={taskForm.assigneeId}
                   onChange={(e) => setTaskForm((current) => ({ ...current, assigneeId: e.target.value }))}
                   placeholder="UUID"
                 />
-              </label>
+              </div>
 
-              <label>
-                Due date
-                <input
+              <div className="space-y-2">
+                <Label htmlFor="task-due-date">Due date</Label>
+                <Input
+                  id="task-due-date"
                   type="date"
                   value={taskForm.dueDate}
                   onChange={(e) => setTaskForm((current) => ({ ...current, dueDate: e.target.value }))}
                 />
-              </label>
+              </div>
 
               <div className="drawer-footer">
-                <button type="submit" disabled={isSaving}>
+                <Button type="submit" disabled={isSaving}>
                   {isSaving ? "Saving..." : drawerState.mode === "create" ? "Create task" : "Save changes"}
-                </button>
+                </Button>
               </div>
             </form>
-          </aside>
-        </div>
-      ) : null}
+          </SheetContent>
+        ) : null}
+      </Sheet>
     </div>
   );
 }

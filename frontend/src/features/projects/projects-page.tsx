@@ -1,5 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Navbar } from "../../components/navbar";
 import { createProject, getProjects, type ApiError, type Project } from "../../lib/api/client";
 import { useAuth } from "../auth/auth-context";
@@ -72,41 +78,56 @@ export function ProjectsPage() {
       <Navbar />
 
       <main className="content-grid">
-        <section className="panel">
-          <h2>Create project</h2>
-          <form onSubmit={onCreateProject} className="form-grid">
-            <label>
-              Name
-              <input value={name} onChange={(e) => setName(e.target.value)} required />
-            </label>
-            <label>
-              Description
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
-            </label>
-            <button type="submit" disabled={isCreating}>
+        <Card>
+          <CardHeader>
+            <CardTitle>Create project</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={onCreateProject} className="form-grid">
+              <div className="space-y-2">
+                <Label htmlFor="project-name">Name</Label>
+                <Input id="project-name" value={name} onChange={(e) => setName(e.target.value)} required />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="project-description">Description</Label>
+                <Textarea id="project-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
+              </div>
+
+              <Button type="submit" disabled={isCreating}>
               {isCreating ? "Creating..." : "Create project"}
-            </button>
-          </form>
-        </section>
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
 
-        <section className="panel">
-          <h2>Your projects</h2>
-          {isLoading ? <p>Loading projects...</p> : null}
-          {error ? <p className="error-text">{error}</p> : null}
+        <Card>
+          <CardHeader>
+            <CardTitle>Your projects</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {isLoading ? <p>Loading projects...</p> : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Projects error</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
 
-          {!isLoading && !error && projects.length === 0 ? (
-            <p>No projects yet. Create your first one.</p>
-          ) : null}
+            {!isLoading && !error && projects.length === 0 ? (
+              <p>No projects yet. Create your first one.</p>
+            ) : null}
 
-          <ul className="project-list">
-            {projects.map((project) => (
-              <li key={project.id}>
-                <Link to={`/projects/${project.id}`}>{project.name}</Link>
-                <p>{project.description || "No description"}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+            <ul className="project-list">
+              {projects.map((project) => (
+                <li key={project.id}>
+                  <Link to={`/projects/${project.id}`}>{project.name}</Link>
+                  <p>{project.description || "No description"}</p>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       </main>
     </div>
   );

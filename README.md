@@ -7,7 +7,7 @@ It includes JWT auth, project and task management, PostgreSQL migrations, and a 
 
 ### Stack
 - Backend: Go 1.25, chi router, pgx, golang-migrate (migration runner), JWT, bcrypt
-- Frontend: React + TypeScript + React Router + Vite
+- Frontend: React + TypeScript + React Router + Vite + shadcn/ui + Tailwind CSS
 - Database: PostgreSQL 17
 - Infra: Docker Compose with 3 services (`db`, `api`, `frontend`)
 
@@ -18,6 +18,8 @@ It includes JWT auth, project and task management, PostgreSQL migrations, and a 
 - Tasks CRUD with filters (`status`, `assignee`)
 - Optimistic task status changes in UI with rollback on failure
 - Task create/edit side panel with title, description, status, priority, assignee, due date
+- Drag-and-drop task movement across status columns with reorder support
+- Dark mode toggle persisted in localStorage
 
 ## 2. Architecture Decisions
 
@@ -46,11 +48,14 @@ Why:
 - Protected route wrapper redirects unauthenticated users to `/login`.
 - API errors and loading states are visible throughout main flows.
 - Task edit/create is handled in a side panel to satisfy modal/panel requirement.
+- Task board supports drag-and-drop across status columns and inline status select updates.
+- Dark mode toggle is stored in localStorage (`taskflow_theme`) and applied via root `dark` class.
 
 Tradeoffs:
 - Assignee selection currently uses UUID input instead of a user picker endpoint.
 - No advanced state library used; React hooks are sufficient for current scope.
-- Component library choice: none. UI is built with custom React components and CSS (no external component library).
+- Component library choice: shadcn/ui (Radix primitives with Tailwind CSS).
+- Task reordering is UI-level (in-memory order) and not persisted to DB because the current schema has no explicit sort-order column.
 
 ## 3. Running Locally
 
@@ -166,7 +171,6 @@ Auth/permission/not found:
 - Add users endpoint + assignee dropdown in frontend instead of UUID input.
 - Add pagination for project/task list endpoints.
 - Add full integration test suite with dedicated ephemeral DB per test run.
-- Add task board drag-and-drop and optional dark mode toggle.
 - Add CI pipeline for lint/test/build and container image checks.
 
 ## Additional Notes

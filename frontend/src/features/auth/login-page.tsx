@@ -1,5 +1,10 @@
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { login, type ApiError } from "../../lib/api/client";
 import { useAuth } from "./auth-context";
 
@@ -38,31 +43,41 @@ export function LoginPage() {
 
   return (
     <main className="auth-layout">
-      <section className="auth-card">
-        <h1>Welcome back</h1>
-        <p>Sign in to continue managing projects and tasks.</p>
+      <Card className="w-full max-w-[460px] border-border/80 shadow-xl">
+        <CardHeader>
+          <CardTitle>Welcome back</CardTitle>
+          <CardDescription>Sign in to continue managing projects and tasks.</CardDescription>
+        </CardHeader>
 
-        <form onSubmit={onSubmit} className="form-grid">
-          <label>
-            Email
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </label>
-          <label>
-            Password
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </label>
+        <CardContent className="space-y-4">
+          <form onSubmit={onSubmit} className="form-grid">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
 
-          {error ? <p className="error-text">{error}</p> : null}
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </div>
 
-          <button type="submit" disabled={isLoading}>
-            {isLoading ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Sign-in failed</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
 
-        <p>
-          No account yet? <Link to="/register">Create one</Link>
-        </p>
-      </section>
+            <Button type="submit" disabled={isLoading}>
+              {isLoading ? "Signing in..." : "Sign in"}
+            </Button>
+          </form>
+
+          <p>
+            No account yet? <Link to="/register">Create one</Link>
+          </p>
+        </CardContent>
+      </Card>
     </main>
   );
 }
