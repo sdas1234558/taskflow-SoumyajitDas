@@ -21,6 +21,10 @@ It includes JWT auth, project and task management, PostgreSQL migrations, and a 
 - Drag-and-drop task movement across status columns with reorder support
 - Dark mode toggle persisted in localStorage
 
+### Implemented bonus items
+- Drag-and-drop to reorder tasks and move tasks across status columns
+- Dark mode toggle that persists across sessions
+
 ## 2. Architecture Decisions
 
 ### Backend structure
@@ -79,6 +83,15 @@ Notes:
 - Compose starts PostgreSQL, API, and frontend.
 - API runs migrations automatically.
 - API seeds test data automatically in compose mode.
+
+If frontend code changes do not appear while using Docker Compose, rebuild and recreate the frontend container:
+```bash
+docker compose down
+docker compose build --no-cache frontend
+docker compose up -d --force-recreate
+```
+
+Then hard refresh the browser (`Ctrl+Shift+R`) or open a new incognito tab.
 
 ## 4. Running Migrations
 
